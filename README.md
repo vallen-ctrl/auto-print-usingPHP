@@ -344,6 +344,63 @@ bun run build
 
 ## 7. Menjalankan aplikasi
 
+### 7.1 Sebelum menjalankan `php artisan serve`
+
+Setup awal (sekali, setelah clone). Urutannya:
+
+```bash
+# 1. dependency PHP
+composer install
+
+# 2. file env + app key
+cp .env.example .env
+php artisan key:generate
+
+# 3. edit .env dulu: DB_*, PHP_CLI_SERVER_WORKERS, MIDTRANS_*, dan REDIS_* kalau pakai Redis
+
+# 4. database
+php artisan migrate --seed
+
+# 5. symlink storage
+php artisan storage:link
+
+# 6. dependency frontend
+bun install      # atau: npm install
+```
+
+Pastikan service yang dibutuhkan sudah jalan sebelum serve:
+
+```bash
+# database (sesuaikan: mysql / mariadb / postgresql)
+sudo systemctl status mysql
+
+# Redis (kalau pakai)
+redis-cli ping
+```
+
+Setiap habis `git pull`:
+
+```bash
+composer install
+bun install      # atau: npm install
+php artisan migrate
+php artisan optimize:clear
+```
+
+Checklist singkat sebelum serve:
+
+| Cek | Command |
+|-----|---------|
+| Versi PHP 8.4 | `php -v` |
+| Dependency PHP terpasang | `composer install` |
+| `.env` ada dan `APP_KEY` terisi | `php artisan key:generate` |
+| Koneksi database OK | `php artisan migrate:status` |
+| Redis hidup (kalau dipakai) | `redis-cli ping` |
+| Dependency frontend terpasang | `bun install` / `npm install` |
+| Cache config bersih setelah ubah `.env` | `php artisan optimize:clear` |
+
+### 7.2 Menjalankan dev server
+
 Jalankan di terminal terpisah.
 
 Terminal 1, Laravel server:
@@ -357,11 +414,11 @@ php artisan serve --no-reload
 Terminal 2, Vite dev server:
 
 ```bash
-# npm
-npm run dev
-
 # bun
 bun run dev
+
+# npm
+npm run dev
 ```
 
 Terminal 3, queue worker (kalau `QUEUE_CONNECTION` bukan `sync`):
@@ -372,10 +429,99 @@ php artisan queue:work
 
 Aplikasi jalan di <http://localhost:8000>.
 
-Alternatif: Laravel versi terbaru punya satu command untuk menjalankan semuanya.
+### 7.3 Satu command (`composer run dev`)
+
+Laravel versi terbaru punya script `dev` yang menjalankan server, queue, dan Vite sekaligus:
 
 ```bash
 composer run dev
+```
+
+Cek isi `scripts.dev` di `composer.json`. Script default memakai `php artisan serve` dan `npm run dev`. Ubah ke `php artisan serve --no-reload` (supaya multi worker jalan) dan `bun run dev` kalau pakai Bun.
+
+### 7.4 Scheduler (cron)
+
+Task terjadwal didefinisikan di `routes/console.php` (Laravel 11+) atau `app/Console/Kernel.php` (Laravel 10 ke bawah), contoh:
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('inspire')->hourly();
+```
+
+Command yang menjalankan scheduler adalah `php artisan schedule:run`. Command ini harus dipanggil setiap menit, dan Laravel yang menentukan task mana yang jatuh tempo.
+
+Lihat daftar task terjadwal:
+
+```bash
+php artisan schedule:list
+```
+
+#### Development
+
+Jalankan `schedule:work` di terminal terpisah. Command ini memanggil `schedule:run` otomatis tiap menit selama masih jalan:
+
+```bash
+php artisan schedule:work
+```
+
+Untuk tes sekali jalan:
+
+```bash
+php artisan schedule:run
+```
+
+Output `No scheduled commands are ready to run.` normal kalau belum ada task yang jatuh tempo.
+
+#### Production (Linux / macOS): cron
+
+```bash
+crontab -e
+```
+
+Tambahkan satu baris (sesuaikan path project dan path PHP dari `which php`):
+
+```cron
+* * * * * cd /var/www/nama-project && /usr/bin/php8.4 artisan schedule:run >> /dev/null 2>&1
+```
+
+Jalankan sebagai user yang punya akses ke `storage/` dan `bootstrap/cache`, misalnya `www-data`:
+
+```bash
+sudo crontab -u www-data -e
+```
+
+Verifikasi:
+
+```bash
+crontab -l                      # atau: sudo crontab -u www-data -l
+sudo systemctl status cron      # di beberapa distro namanya crond
+```
+
+Kalau perlu debug, arahkan output ke file log sementara:
+
+```cron
+* * * * * cd /var/www/nama-project && /usr/bin/php8.4 artisan schedule:run >> storage/logs/cron.log 2>&1
+```
+
+#### Production (Windows): Task Scheduler
+
+```powershell
+schtasks /create /tn "Laravel Scheduler" /sc minute /mo 1 /tr "cmd /c cd /d C:\path\nama-project && php artisan schedule:run"
+```
+
+Hapus task:
+
+```powershell
+schtasks /delete /tn "Laravel Scheduler" /f
+```
+
+Kalau task yang dijadwalkan mem-dispatch job ke queue, `php artisan queue:work` tetap harus jalan.
+
+### 7.5 Build frontend untuk production
+
+```bash
+bun run build      # atau: npm run build
 ```
 
 ---
@@ -674,6 +820,9 @@ cargo clean
 | `php artisan storage:link` | Buat symlink storage |
 | `php artisan tinker` | REPL |
 | `php artisan queue:work` | Jalankan queue worker |
+| `php artisan schedule:work` | Jalankan scheduler (dev, foreground) |
+| `php artisan schedule:run` | Jalankan task terjadwal yang jatuh tempo (dipanggil cron tiap menit) |
+| `php artisan schedule:list` | Daftar task terjadwal |
 | `redis-cli ping` | Cek Redis (balasan `PONG`) |
 | `composer dump-autoload` | Regenerate autoload |
 | `bun run build:win` | Build `node-printer.exe` |
@@ -732,6 +881,18 @@ Redis server belum jalan:
 sudo systemctl start redis-server
 redis-cli ping
 ```
+
+**Scheduler tidak jalan**
+Cek urutan ini:
+
+```bash
+php artisan schedule:list          # task terdaftar?
+php artisan schedule:run           # jalan manual?
+crontab -l                         # entri cron ada?
+sudo systemctl status cron         # service cron aktif?
+```
+
+Pastikan path project dan path PHP di crontab absolut, dan user cron punya akses tulis ke `storage/`. Kalau masih gagal, arahkan output cron ke `storage/logs/cron.log` (lihat [7.4](#74-scheduler-cron)).
 
 **Request lain macet saat printer client terhubung (SSE)**
 Naikkan `PHP_CLI_SERVER_WORKERS` di `.env`, lalu jalankan `php artisan serve --no-reload`.
