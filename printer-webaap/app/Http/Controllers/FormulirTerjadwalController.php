@@ -6,13 +6,16 @@ use App\Models\File;
 use App\Models\Layanan;
 use App\Models\Order;
 use App\Models\Paper;
+use App\Service\JadwalToko;
 use App\Service\KedaluwarsaOrder;
 use Illuminate\Http\Request;
 
 class FormulirTerjadwalController extends Controller
 {
-    public function __construct(private readonly KedaluwarsaOrder $kedaluwarsa)
-    {
+    public function __construct(
+        private readonly KedaluwarsaOrder $kedaluwarsa,
+        private readonly JadwalToko $jadwalToko,
+    ) {
     }
 
     public function get(Request $request, ?string $mode = null)
@@ -100,8 +103,12 @@ class FormulirTerjadwalController extends Controller
             ? route('kilat.upload', ['mode' => $mode])
             : route('upload.terjadwal');
 
+        // Jam operasional toko dipakai formulir untuk menentukan minimal 5 jam
+        // dari sekarang, nilai awal tanggal/pukul, dan batas jam tutup.
+        $jadwalToko = $this->jadwalToko->ringkasan();
+
         return view($kilat ? 'kilat-formulir' : 'formulir-terjadwal',
-            compact('layanan', 'order', 'paper', 'pesanFormulir', 'uploadUrl', 'mode'));
+            compact('layanan', 'order', 'paper', 'pesanFormulir', 'uploadUrl', 'mode', 'jadwalToko'));
     }
 
     /**

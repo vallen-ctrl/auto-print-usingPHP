@@ -99,3 +99,26 @@ test('formulir tidak menampilkan pesan kesalahan kalau data siap', function () {
         ->assertOk()
         ->assertDontSee('Formulir tidak bisa diproses');
 });
+
+test('formulir mengirim jam operasional dan batas 5 jam ke browser', function () {
+    $this->withoutVite();
+
+    $order = buatOrderFormulir(5);
+
+    Paper::factory()->create([
+        'name' => 'A4',
+        'aktif' => 1,
+        'harga_color' => 1000,
+        'harga_grayscale' => 500,
+    ]);
+
+    tokoDenganJadwal();
+
+    $this->withSession(sesiFormulir($order))
+        ->get(route('formulir.terjadwal', ['order' => bin2hex($order->id)]))
+        ->assertOk()
+        ->assertSee('id="jadwal-toko"', false)
+        ->assertSee('&quot;minimum_jam&quot;:5', false)
+        ->assertSee('&quot;tanggal_min&quot;', false)
+        ->assertSee('&quot;pukul_min&quot;', false);
+});

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Service\JadwalToko;
 use Illuminate\Http\Request;
 
 /**
@@ -39,6 +40,10 @@ class KilatController extends Controller
         ],
     ];
 
+    public function __construct(private readonly JadwalToko $jadwalToko)
+    {
+    }
+
     /**
      * Halaman upload untuk salah satu mode kilat.
      */
@@ -56,10 +61,18 @@ class KilatController extends Controller
             ->where('status_pembayaran', 'pending')
             ->update(['browser_session' => null]);
 
+        // Cetak kilat hanya butuh toko buka saat ini. Kalau di luar jam
+        // operasional, halaman upload ditutup.
+        $pesanTutup = $this->jadwalToko->pesanTutupUpload(
+            $this->jadwalToko->pengaturan(),
+            $config['layanan']
+        );
+
         return view('kilat-upload', [
             'mode' => $mode,
             'layanan' => $config['layanan'],
             'label' => $config['label'],
+            'pesanTutup' => $pesanTutup,
         ]);
     }
 }

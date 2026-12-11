@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Computer;
 use App\Models\File;
 use App\Models\Order;
+use App\Service\JadwalToko;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -18,6 +19,10 @@ class UploadTerjadwalController extends Controller
      * Kunci session tempat order id terjadwal disimpan.
      */
     public const SESSION_KEY = 'terjadwal_order';
+
+    public function __construct(private readonly JadwalToko $jadwalToko)
+    {
+    }
 
     /**
      * Tampilkan halaman upload. Membuka halaman ini dianggap memulai order
@@ -38,11 +43,37 @@ class UploadTerjadwalController extends Controller
             ->where('status_pembayaran', 'pending')
             ->update(['browser_session' => null]);
 
-        return view('upload-terjadwal');
+        // Cetak terjadwal butuh toko buka sekarang dan 5 jam kemudian (waktu
+        // pengambilan paling cepat), jadi halaman ini ditutup saat toko tutup.
+        $pesanTutup = $this->jadwalToko->pesanTutupUpload(
+            $this->jadwalToko->pengaturan(),
+            'terjadwal'
+        );
+
+        return view('upload-terjadwal', compact('pesanTutup'));
     }
 
     public function store(Request $request)
     {
+        // Cek status toko sebelum file diproses. Layanan menentukan aturannya:
+        // kilat cukup toko buka sekarang, terjadwal juga harus buka 5 jam lagi.
+        // Nilai layanan yang tidak dikenal diperlakukan sebagai terjadwal.
+        $layanan = (string) $request->input('layanan', 'terjadwal');
+        $layanan = in_array($layanan, ['terjadwal', 'kilat-langsung', 'kilat-edit'], true)
+            ? $layanan
+            : 'terjadwal';
+
+        if (($pesanTutup = $this->jadwalToko->pesanTutupUpload($this->jadwalToko->pengaturan(), $layanan)) !== null) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => $pesanTutup,
+                    'errors' => ['files' => [$pesanTutup]],
+                ], 422);
+            }
+
+            return redirect()->back()->with('error', $pesanTutup);
+        }
+
         $data = $request->validate([
             // Halaman upload kilat mengirim layanan sesuai pilihan user:
             // kilat-edit (edit di komputer) atau kilat-langsung (edit di handphone).
@@ -59,7 +90,7 @@ class UploadTerjadwalController extends Controller
             'files.*.mimes'    => 'Setiap file wajib berformat PDF.',
         ]);
 
-        $layanan = $data['layanan'] ?? 'terjadwal';
+        // $layanan sudah ditentukan di atas (dipakai untuk cek status toko).
 
         // Komputer hasil pemindaian QR hanya berlaku untuk alur kilat.
         $computerId = $layanan === 'terjadwal' ? null : $this->computerDariSession($request);

@@ -575,6 +575,238 @@ const inputTanggal = document.getElementById('tanggal');
 const inputPukul = document.getElementById('pukul');
 const inputHalaman = document.getElementById('halaman');
 
+/* ---------- Jam operasional toko & batas minimal 5 jam ---------- */
+
+// Data dari server (FormulirTerjadwalController::get) berisi tanggal/pukul
+// paling cepat 5 jam dari sekarang, offset zona waktu toko, dan jam buka-tutup
+// setiap hari.
+const elJadwal = document.getElementById('jadwal-toko');
+
+const jadwalToko = (() => {
+    if (!elJadwal || !elJadwal.dataset.jadwal) {
+        return null;
+    }
+
+    try {
+        return JSON.parse(elJadwal.dataset.jadwal);
+    } catch (error) {
+        return null;
+    }
+})();
+
+const NAMA_HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+// "HH:MM" -> menit sejak tengah malam (null kalau kosong/tidak valid).
+const jamKeMenit = (jam) => {
+    const bagian = String(jam || '').split(':').map((n) => parseInt(n, 10));
+
+    if (bagian.length < 2 || Number.isNaN(bagian[0]) || Number.isNaN(bagian[1])) {
+        return null;
+    }
+
+    return bagian[0] * 60 + bagian[1];
+};
+
+// Nomor hari ISO (1 = Senin ... 7 = Minggu) dari "YYYY-MM-DD".
+const nomorHari = (tanggal) => {
+    const [tahun, bulan, hari] = String(tanggal || '').split('-').map((n) => parseInt(n, 10));
+
+    if (!tahun || !bulan || !hari) {
+        return null;
+    }
+
+    const jatuh = new Date(tahun, bulan - 1, hari).getDay(); // 0 = Minggu
+
+    return jatuh === 0 ? 7 : jatuh;
+};
+
+const namaHari = (tanggal) => {
+    const nomor = nomorHari(tanggal);
+
+    return nomor === null ? '' : NAMA_HARI[nomor - 1];
+};
+
+// Baris jam operasional tanggal tertentu, atau null kalau hari itu tidak diatur.
+const jadwalHari = (tanggal) => {
+    if (!jadwalToko || !jadwalToko.hari) {
+        return null;
+    }
+
+    const nomor = nomorHari(tanggal);
+
+    return nomor === null ? null : (jadwalToko.hari[String(nomor)] || null);
+};
+
+const adaJadwalToko = () => !!(jadwalToko && jadwalToko.hari && Object.keys(jadwalToko.hari).length > 0);
+
+const rentangJam = (hari) => {
+    const buka = hari && hari.buka ? hari.buka : 'tanpa batas';
+    const tutup = hari && hari.tutup ? hari.tutup : 'tanpa batas';
+
+    return buka + ' - ' + tutup;
+};
+
+// Sama dengan JadwalToko::didalamJamOperasional(): jam tutup lebih kecil dari
+// jam buka berarti lewat tengah malam, buka == tutup berarti buka 24 jam.
+const didalamJamOperasional = (buka, tutup, diminta) => {
+    if (buka === null && tutup === null) {
+        return true;
+    }
+
+    if (buka === null) {
+        return diminta <= tutup;
+    }
+
+    if (tutup === null) {
+        return diminta >= buka;
+    }
+
+    if (buka === tutup) {
+        return true;
+    }
+
+    if (buka < tutup) {
+        return diminta >= buka && diminta <= tutup;
+    }
+
+    return diminta >= buka || diminta <= tutup;
+};
+
+// Batas paling awal dari server: 5 jam dari sekarang (jam toko).
+const tanggalMin = jadwalToko ? (jadwalToko.tanggal_min || '') : '';
+const pukulMin = jadwalToko ? (jadwalToko.pukul_min || '') : '';
+
+const tambahHari = (tanggal, jumlah) => {
+    const [tahun, bulan, hari] = String(tanggal || '').split('-').map((n) => parseInt(n, 10));
+
+    if (!tahun || !bulan || !hari) {
+        return tanggal;
+    }
+
+    const hasil = new Date(tahun, bulan - 1, hari + jumlah);
+    const pad = (n) => String(n).padStart(2, '0');
+
+    return hasil.getFullYear() + '-' + pad(hasil.getMonth() + 1) + '-' + pad(hasil.getDate());
+};
+
+// Tanggal paling awal yang benar-benar bisa dipilih. Kalau pukul paling cepat
+// (5 jam dari sekarang) sudah lewat jam tutup atau harinya tutup, hari itu
+// dilewati supaya batas min dan max tidak saling bertentangan.
+const batasAwal = (() => {
+    if (!tanggalMin) {
+        return { tanggal: '', pukul: '' };
+    }
+
+    if (!adaJadwalToko()) {
+        return { tanggal: tanggalMin, pukul: pukulMin };
+    }
+
+    let tanggal = tanggalMin;
+    let pukul = pukulMin;
+
+    // Cukup sepekan; kalau toko tutup seminggu penuh, biar validasi yang bicara.
+    for (let i = 0; i < 8; i += 1) {
+        const hari = jadwalHari(tanggal);
+
+        if (!hari || !hari.dibuka) {
+            tanggal = tambahHari(tanggal, 1);
+            pukul = '00:00';
+
+            continue;
+        }
+
+        const buka = jamKeMenit(hari.buka);
+        const tutup = jamKeMenit(hari.tutup);
+        const cepat = jamKeMenit(pukul);
+        // Jam tutup <= jam buka berarti lewat tengah malam (buka 24 jam).
+        const lewatTengahMalam = buka !== null && tutup !== null && tutup <= buka;
+
+        if (lewatTengahMalam || tutup === null || cepat === null || cepat <= tutup) {
+            return { tanggal, pukul };
+        }
+
+        tanggal = tambahHari(tanggal, 1);
+        pukul = '00:00';
+    }
+
+    return { tanggal, pukul };
+})();
+
+const tanggalAwal = batasAwal.tanggal;
+const pukulAwal = batasAwal.pukul;
+
+const formatTanggal = (tanggal) => {
+    const [tahun, bulan, hari] = String(tanggal || '').split('-');
+
+    return tahun && bulan && hari ? hari + '-' + bulan + '-' + tahun : tanggal;
+};
+
+const perbaruiHintJadwal = () => {
+    const hint = document.getElementById('hint-jadwal');
+
+    if (!hint) {
+        return;
+    }
+
+    const bagian = [];
+
+    if (jadwalToko && jadwalToko.minimum_jam) {
+        bagian.push('Pemesanan terjadwal minimal ' + jadwalToko.minimum_jam + ' jam dari sekarang');
+    }
+
+    // Kalau 5 jam dari sekarang sudah lewat jam tutup, hari itu dilewati dan
+    // tanggal paling cepat jatuh di hari berikutnya.
+    if (tanggalAwal && tanggalMin && tanggalAwal > tanggalMin) {
+        bagian.push('paling cepat diambil ' + formatTanggal(tanggalAwal)
+            + (pukulAwal ? ' pukul ' + pukulAwal : ''));
+    }
+
+    if (adaJadwalToko() && inputTanggal && inputTanggal.value) {
+        const hari = jadwalHari(inputTanggal.value);
+        const nama = namaHari(inputTanggal.value);
+
+        if (!hari) {
+            bagian.push('toko tidak buka pada hari ' + nama);
+        } else if (!hari.dibuka) {
+            bagian.push('toko tutup pada hari ' + nama);
+        } else {
+            bagian.push('jam operasional ' + (hari.nama || nama) + ': ' + rentangJam(hari));
+        }
+    }
+
+    hint.textContent = bagian.length > 0 ? bagian.join('. ') + '.' : '';
+    hint.hidden = bagian.length === 0;
+};
+
+// Isi tanggal & pukul dengan waktu 5 jam dari sekarang, kalau belum ada isian
+// atau isian tersimpan sudah tidak memenuhi batas minimal.
+const terapkanNilaiAwalWaktu = () => {
+    if (!inputTanggal || !inputPukul) {
+        return;
+    }
+
+    if (jadwalToko) {
+        const tanggalSekarang = inputTanggal.value || '';
+        const pukulSekarang = inputPukul.value || '';
+        const terlaluAwal = tanggalSekarang === ''
+            || (tanggalAwal && tanggalSekarang < tanggalAwal)
+            || (tanggalAwal && tanggalSekarang === tanggalAwal && pukulAwal && pukulSekarang < pukulAwal);
+
+        if (terlaluAwal) {
+            // Server hanya mengirim nilai awal kalau 5 jam dari sekarang masih
+            // jam buka. Kalau tidak, kosongkan supaya pengguna memilih sendiri.
+            inputTanggal.value = jadwalToko.tanggal_default || '';
+            inputPukul.value = jadwalToko.pukul_default || '';
+        }
+    }
+
+    // Nilai bawaan dari server belum tentu tersimpan di localStorage. Simpan
+    // dulu lewat listener formulir supaya data yang dikirim saat submit sama
+    // dengan yang terlihat di layar.
+    inputTanggal.dispatchEvent(new Event('input'));
+    inputPukul.dispatchEvent(new Event('input'));
+};
+
 const hariIni = () => {
     const sekarang = new Date();
     const bulan = String(sekarang.getMonth() + 1).padStart(2, '0');
@@ -647,8 +879,20 @@ const periksaTanggal = () => {
         return tandaiKolom(inputTanggal, 'Tanggal pengambilan wajib diisi.');
     }
 
-    if (isi < hariIni()) {
+    if (tanggalAwal) {
+        if (isi < tanggalAwal) {
+            return tandaiKolom(inputTanggal, 'Pemesanan terjadwal minimal 5 jam dari sekarang. Tanggal paling cepat ' + formatTanggal(tanggalAwal) + '.');
+        }
+    } else if (isi < hariIni()) {
         return tandaiKolom(inputTanggal, 'Tanggal tidak boleh sebelum hari ini.');
+    }
+
+    if (adaJadwalToko()) {
+        const hari = jadwalHari(isi);
+
+        if (!hari || !hari.dibuka) {
+            return tandaiKolom(inputTanggal, 'Toko tutup pada hari ' + namaHari(isi) + '. Silakan pilih hari lain.');
+        }
     }
 
     return tandaiKolom(inputTanggal, '');
@@ -666,8 +910,30 @@ const periksaPukul = () => {
         return tandaiKolom(inputPukul, 'Pukul pengambilan wajib diisi.');
     }
 
-    if (inputTanggal.value === hariIni() && isi < jamSekarang()) {
+    // Waktu pengambilan paling cepat 5 jam dari sekarang.
+    if (tanggalAwal && pukulAwal && inputTanggal.value) {
+        if ((inputTanggal.value + 'T' + isi) < (tanggalAwal + 'T' + pukulAwal)) {
+            return tandaiKolom(inputPukul, 'Pukul minimal 5 jam dari sekarang (pukul ' + pukulAwal + ').');
+        }
+    } else if (inputTanggal.value === hariIni() && isi < jamSekarang()) {
         return tandaiKolom(inputPukul, 'Pukul tidak boleh lebih awal dari waktu sekarang.');
+    }
+
+    // Jam yang dipilih harus ada di jam operasional hari itu.
+    if (adaJadwalToko()) {
+        const hari = jadwalHari(inputTanggal.value);
+
+        if (!hari || !hari.dibuka) {
+            return tandaiKolom(inputPukul, 'Toko tutup pada hari ' + namaHari(inputTanggal.value) + '.');
+        }
+
+        const buka = jamKeMenit(hari.buka);
+        const tutup = jamKeMenit(hari.tutup);
+        const diminta = jamKeMenit(isi);
+
+        if (diminta !== null && !didalamJamOperasional(buka, tutup, diminta)) {
+            return tandaiKolom(inputPukul, 'Pukul ' + isi + ' di luar jam operasional toko (' + rentangJam(hari) + ').');
+        }
     }
 
     return tandaiKolom(inputPukul, '');
@@ -679,24 +945,82 @@ const periksaHalaman = () => {
     return tandaiKolom(inputHalaman, validasiHalaman(inputHalaman.value, totalHalamanAktif));
 };
 
-// Tanggal & pukul tidak boleh mundur dari hari ini. Batasnya dipasang ulang
-// setiap kali tanggal berubah, termasuk batas jam kalau harinya hari ini.
+// Tanggal & pukul tidak boleh mundur dari 5 jam sekarang, dan jamnya harus
+// berada di jam operasional toko pada hari yang dipilih. Batasnya dipasang
+// ulang setiap kali tanggal berubah.
 const perbaruiBatasWaktu = () => {
     // Formulir kilat tidak punya tanggal/pukul pengambilan.
     if (!inputTanggal || !inputPukul) {
         return;
     }
 
-    inputTanggal.setAttribute('min', hariIni());
+    // Batas tanggal: paling awal 5 jam dari sekarang menurut server, atau hari
+    // ini kalau ringkasan jadwal tidak tersedia.
+    inputTanggal.setAttribute('min', tanggalAwal || hariIni());
 
-    if (inputTanggal.value === hariIni()) {
-        inputPukul.setAttribute('min', jamSekarang());
+    const tanggalTerpilih = inputTanggal.value;
+
+    if (!adaJadwalToko()) {
+        if (tanggalAwal && tanggalTerpilih === tanggalAwal) {
+            inputPukul.setAttribute('min', pukulAwal);
+        } else if (!tanggalAwal && tanggalTerpilih === hariIni()) {
+            inputPukul.setAttribute('min', jamSekarang());
+        } else {
+            inputPukul.removeAttribute('min');
+        }
+
+        inputPukul.removeAttribute('max');
+        perbaruiHintJadwal();
+
+        return;
+    }
+
+    const hari = jadwalHari(tanggalTerpilih);
+
+    if (!hari || !hari.dibuka) {
+        inputPukul.removeAttribute('min');
+        inputPukul.removeAttribute('max');
+        perbaruiHintJadwal();
+
+        return;
+    }
+
+    const buka = jamKeMenit(hari.buka);
+    const tutup = jamKeMenit(hari.tutup);
+    const cepat = jamKeMenit(pukulAwal);
+
+    // Batas bawah = jam buka, kecuali di tanggal paling cepat: 5 jam dari sekarang.
+    let batasBawah = hari.buka || '';
+
+    if (tanggalAwal && tanggalTerpilih === tanggalAwal && cepat !== null
+        && (buka === null || cepat > buka)) {
+        batasBawah = pukulAwal;
+    }
+
+    if (batasBawah) {
+        inputPukul.setAttribute('min', batasBawah);
     } else {
         inputPukul.removeAttribute('min');
     }
+
+    // Jam tutup <= jam buka berarti lewat tengah malam; batas atas tidak bisa
+    // diwakili satu nilai, jadi pengecekan JS yang menjaga.
+    if (hari.tutup && buka !== null && tutup !== null && tutup > buka) {
+        inputPukul.setAttribute('max', hari.tutup);
+    } else {
+        inputPukul.removeAttribute('max');
+    }
+
+    perbaruiHintJadwal();
 };
 
 function toIsoWithOffset(tanggal, pukul) {
+    // Jam yang dipilih adalah jam toko. Offset dari server dipakai supaya
+    // pengecekan "minimal 5 jam" di server tidak bergeser oleh zona waktu browser.
+    if (jadwalToko && jadwalToko.zona_offset) {
+        return `${tanggal}T${pukul}:00${jadwalToko.zona_offset}`;
+    }
+
     // tanggal: "2026-10-29", pukul: "14:04"
     const dt = new Date(`${tanggal}T${pukul}:00`);
     const pad = (n) => String(n).padStart(2, '0');
@@ -709,6 +1033,8 @@ function toIsoWithOffset(tanggal, pukul) {
 
 
 if (inputHalaman) {
+    // Nilai awal: 5 jam dari sekarang, lalu pasang batas tanggal/pukul.
+    terapkanNilaiAwalWaktu();
     perbaruiBatasWaktu();
 
 
