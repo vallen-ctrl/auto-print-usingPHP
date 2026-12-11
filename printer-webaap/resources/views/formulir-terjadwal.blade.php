@@ -83,15 +83,18 @@
                         <div class="field-row">
                             <div class="field">
                                 <label class="field-label" for="tanggal">Tanggal</label>
-                                <wired-input roughness="1.2" id="tanggal" name="tanggal" type="date"></wired-input>
+                                <wired-input roughness="1.2" id="tanggal" name="tanggal" type="date" min="{{ $jadwalToko['tanggal_min'] }}" value="{{ $jadwalToko['tanggal_default'] }}"></wired-input>
                                 <p class="field-error" id="error-tanggal" hidden></p>
                             </div>
                             <div class="field">
                                 <label class="field-label" for="pukul">Pukul</label>
-                                <wired-input roughness="1.2" id="pukul" name="pukul" type="time" value="10:00"></wired-input>
+                                <wired-input roughness="1.2" id="pukul" name="pukul" type="time" min="{{ $jadwalToko['pukul_min'] }}" value="{{ $jadwalToko['pukul_default'] }}"></wired-input>
                                 <p class="field-error" id="error-pukul" hidden></p>
                             </div>
                         </div>
+                        {{-- Diisi JavaScript: minimal 5 jam dari sekarang & jam operasional
+                             toko pada tanggal yang dipilih. --}}
+                        <p class="field-hint" id="hint-jadwal" hidden></p>
                     </fieldset>
 
                     <fieldset class="fieldset">
@@ -206,6 +209,11 @@
             </wired-card>
         </div>
     </main>
+
+    {{-- Jam operasional toko dari server. Dipakai resources/js/pages/formulir-terjadwal.js
+         untuk mengatur minimal 5 jam dari sekarang dan batas jam tutup tiap hari. --}}
+    <div id="jadwal-toko" data-jadwal="{{ json_encode($jadwalToko) }}" hidden></div>
+
     @stack('scripts')
 </body>
 

@@ -31,6 +31,23 @@
 
     <main class="page-main">
         <div class="content">
+            @if (!empty($pesanTutup))
+            {{-- Toko sedang tutup: cetak kilat butuh toko buka saat ini juga,
+                 jadi file tidak boleh diupload. --}}
+            <wired-card roughness="1.2" class="panel" role="alert">
+                <p class="badge">
+                    <svg class="badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v5l3 2" />
+                    </svg>
+                    Toko Tutup
+                </p>
+
+                <h1 class="panel-title">Upload belum bisa dilakukan</h1>
+
+                <p class="panel-text">{{ $pesanTutup }}</p>
+            </wired-card>
+            @else
             <wired-card roughness="1.2" class="panel">
                 <p class="badge">
                     <svg class="badge-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -84,6 +101,7 @@
                     data-layanan="{{ $layanan }}"
                     data-token="{{ csrf_token() }}"><span class="btn-label">Lanjutkan</span></wired-button>
             </div>
+            @endif
         </div>
     </main>
 

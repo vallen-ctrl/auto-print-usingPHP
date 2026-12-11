@@ -3,6 +3,7 @@
 use App\Models\JamOperasional;
 use App\Models\PengaturanToko;
 use App\Service\JadwalToko;
+use Carbon\Carbon;
 
 function cekJadwal(PengaturanToko $pengaturan, string $tanggalAmbil): ?string
 {
@@ -99,4 +100,62 @@ test('menolak tanggal yang formatnya tidak dikenali', function () {
     $pengaturan = tokoDenganJadwal();
 
     expect(cekJadwal($pengaturan, 'besok pagi'))->toContain('tidak dikenali');
+});
+
+test('ringkasan memakai 5 jam dari sekarang sebagai batas minimal', function () {
+    $pengaturan = tokoDenganJadwal();
+
+    $this->travelTo(Carbon::parse('2026-12-11 10:00:00', 'Asia/Jakarta'));
+
+    $ringkasan = (new JadwalToko())->ringkasan($pengaturan);
+    $nomorHari = Carbon::parse('2026-12-11 10:00:00', 'Asia/Jakarta')->dayOfWeekIso;
+
+    expect($ringkasan['tanggal_min'])->toBe('2026-12-11')
+        ->and($ringkasan['pukul_min'])->toBe('15:00')
+        ->and($ringkasan['tanggal_default'])->toBe('2026-12-11')
+        ->and($ringkasan['pukul_default'])->toBe('15:00')
+        ->and($ringkasan['minimum_jam'])->toBe(5)
+        ->and($ringkasan['zona_offset'])->toBe('+07:00')
+        ->and($ringkasan['hari'][$nomorHari]['buka'])->toBe('08:00')
+        ->and($ringkasan['hari'][$nomorHari]['tutup'])->toBe('17:00');
+});
+
+test('ringkasan tidak memberi nilai awal kalau 5 jam lagi toko tutup', function () {
+    $pengaturan = tokoDenganJadwal();
+
+    $this->travelTo(Carbon::parse('2026-12-11 14:00:00', 'Asia/Jakarta'));
+
+    $ringkasan = (new JadwalToko())->ringkasan($pengaturan);
+
+    expect($ringkasan['tanggal_min'])->toBe('2026-12-11')
+        ->and($ringkasan['pukul_min'])->toBe('19:00')
+        ->and($ringkasan['tanggal_default'])->toBeNull()
+        ->and($ringkasan['pukul_default'])->toBeNull();
+});
+
+test('upload ditolak saat toko tutup sekarang', function () {
+    $pengaturan = tokoDenganJadwal();
+
+    $this->travelTo(Carbon::parse('2026-12-11 19:00:00', 'Asia/Jakarta'));
+
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))
+        ->toContain('di luar jam operasional');
+});
+
+test('upload tetap boleh walau 5 jam lagi toko tutup', function () {
+    $pengaturan = tokoDenganJadwal();
+
+    $this->travelTo(Carbon::parse('2026-12-11 14:00:00', 'Asia/Jakarta'));
+
+    // Pengecekan 5 jam milik formulir terjadwal, bukan halaman upload.
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))->toBeNull();
+});
+
+test('upload ditolak saat saklar status_buka toko mati', function () {
+    $pengaturan = tokoDenganJadwal(statusBuka: false);
+
+    $this->travelTo(Carbon::parse('2026-12-11 10:00:00', 'Asia/Jakarta'));
+
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))
+        ->toContain('Toko sedang tutup');
 });
