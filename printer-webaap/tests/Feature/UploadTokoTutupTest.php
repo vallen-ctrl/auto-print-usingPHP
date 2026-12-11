@@ -44,26 +44,27 @@ function waktuToko(string $jam): void
     Carbon::setTestNow(Carbon::parse('2026-12-11 ' . $jam, 'Asia/Jakarta'));
 }
 
-test('halaman upload terjadwal ditutup saat toko tutup sekarang', function () {
+test('halaman upload terjadwal tetap dibuka walau toko tutup sekarang', function () {
     $this->withoutVite();
     tokoDenganJadwal();
     waktuToko('19:00:00');
 
+    // Upload terjadwal boleh kapan saja; kecocokan jadwal dicek di formulir.
     $this->get(route('upload.terjadwal'))
         ->assertOk()
-        ->assertSee('Upload belum bisa dilakukan')
-        ->assertSee('di luar jam operasional');
+        ->assertSee('Upload PDF, Cetak Sesuai Jadwal')
+        ->assertDontSee('Upload belum bisa dilakukan');
 });
 
-test('halaman upload terjadwal ditutup kalau 5 jam lagi toko tutup', function () {
+test('halaman upload terjadwal tetap dibuka walau 5 jam lagi toko tutup', function () {
     $this->withoutVite();
     tokoDenganJadwal();
     waktuToko('14:00:00');
 
     $this->get(route('upload.terjadwal'))
         ->assertOk()
-        ->assertSee('Upload belum bisa dilakukan')
-        ->assertSee('5 jam dari sekarang');
+        ->assertSee('Upload PDF, Cetak Sesuai Jadwal')
+        ->assertDontSee('Upload belum bisa dilakukan');
 });
 
 test('halaman upload kilat ditutup saat toko tutup sekarang', function () {
@@ -77,7 +78,7 @@ test('halaman upload kilat ditutup saat toko tutup sekarang', function () {
         ->assertSee('di luar jam operasional');
 });
 
-test('file terjadwal tidak disimpan saat toko tutup', function () {
+test('file terjadwal tetap bisa diupload saat toko tutup', function () {
     Storage::fake('local');
     tokoDenganJadwal();
     waktuToko('19:00:00');
@@ -89,31 +90,45 @@ test('file terjadwal tidak disimpan saat toko tutup', function () {
             'files' => [UploadedFile::fake()->createWithContent('dokumen.pdf', pdfUjiTokoTutup())],
         ],
         ['Accept' => 'application/json']
-    )
-        ->assertStatus(422)
-        ->assertJsonPath('errors.files.0', fn ($pesan) => str_contains($pesan, 'di luar jam operasional'));
+    )->assertOk();
 
-    expect(Order::count())->toBe(0);
+    expect(Order::count())->toBe(1);
 });
 
-test('file terjadwal tidak disimpan kalau 5 jam lagi toko tutup', function () {
+test('file terjadwal tetap bisa diupload walau 5 jam lagi toko tutup', function () {
     Storage::fake('local');
     tokoDenganJadwal();
     waktuToko('14:00:00');
 
-    $response = $this->post(
+    $this->post(
         route('upload.terjadwal.store'),
         [
             'layanan' => 'terjadwal',
             'files' => [UploadedFile::fake()->createWithContent('dokumen.pdf', pdfUjiTokoTutup())],
         ],
         ['Accept' => 'application/json']
-    );
+    )->assertOk();
 
-    $response->assertStatus(422);
+    expect(Order::count())->toBe(1);
+});
 
-    expect($response->json('message'))->toContain('5 jam dari sekarang')
-        ->and(Order::count())->toBe(0);
+test('file kilat ditolak saat toko tutup sekarang', function () {
+    Storage::fake('local');
+    tokoDenganJadwal();
+    waktuToko('19:00:00');
+
+    $this->post(
+        route('upload.terjadwal.store'),
+        [
+            'layanan' => 'kilat-langsung',
+            'files' => [UploadedFile::fake()->createWithContent('dokumen.pdf', pdfUjiTokoTutup())],
+        ],
+        ['Accept' => 'application/json']
+    )
+        ->assertStatus(422)
+        ->assertJsonPath('errors.files.0', fn ($pesan) => str_contains($pesan, 'di luar jam operasional'));
+
+    expect(Order::count())->toBe(0);
 });
 
 test('file kilat tetap bisa diupload walau 5 jam lagi toko tutup', function () {

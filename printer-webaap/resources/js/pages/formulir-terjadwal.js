@@ -1037,6 +1037,16 @@ if (inputHalaman) {
     terapkanNilaiAwalWaktu();
     perbaruiBatasWaktu();
 
+    // Nilai yang sudah terisi (dari server atau localStorage) langsung diperiksa,
+    // supaya tanggal/jam yang salah kelihatan tanpa menunggu tombol bayar.
+    if (inputTanggal && inputTanggal.value) {
+        periksaTanggal();
+
+        if (inputPukul && inputPukul.value) {
+            periksaPukul();
+        }
+    }
+
 
     inputWhatsapp?.addEventListener('change', periksaWhatsapp);
 

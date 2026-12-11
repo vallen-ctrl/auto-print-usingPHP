@@ -63,10 +63,7 @@ class KilatController extends Controller
 
         // Cetak kilat hanya butuh toko buka saat ini. Kalau di luar jam
         // operasional, halaman upload ditutup.
-        $pesanTutup = $this->jadwalToko->pesanTutupUpload(
-            $this->jadwalToko->pengaturan(),
-            $config['layanan']
-        );
+        $pesanTutup = $this->jadwalToko->pesanTutupUpload($this->jadwalToko->pengaturan());
 
         return view('kilat-upload', [
             'mode' => $mode,

@@ -138,27 +138,17 @@ test('upload ditolak saat toko tutup sekarang', function () {
 
     $this->travelTo(Carbon::parse('2026-12-11 19:00:00', 'Asia/Jakarta'));
 
-    expect((new JadwalToko())->pesanTutupUpload($pengaturan, 'kilat-langsung'))
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))
         ->toContain('di luar jam operasional');
 });
 
-test('upload terjadwal ditolak kalau 5 jam lagi toko tutup', function () {
+test('upload tetap boleh walau 5 jam lagi toko tutup', function () {
     $pengaturan = tokoDenganJadwal();
 
     $this->travelTo(Carbon::parse('2026-12-11 14:00:00', 'Asia/Jakarta'));
 
-    $pesan = (new JadwalToko())->pesanTutupUpload($pengaturan, 'terjadwal');
-
-    expect($pesan)->toContain('5 jam dari sekarang')
-        ->and($pesan)->toContain('19:00');
-});
-
-test('upload kilat tetap boleh walau 5 jam lagi toko tutup', function () {
-    $pengaturan = tokoDenganJadwal();
-
-    $this->travelTo(Carbon::parse('2026-12-11 14:00:00', 'Asia/Jakarta'));
-
-    expect((new JadwalToko())->pesanTutupUpload($pengaturan, 'kilat-edit'))->toBeNull();
+    // Pengecekan 5 jam milik formulir terjadwal, bukan halaman upload.
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))->toBeNull();
 });
 
 test('upload ditolak saat saklar status_buka toko mati', function () {
@@ -166,6 +156,6 @@ test('upload ditolak saat saklar status_buka toko mati', function () {
 
     $this->travelTo(Carbon::parse('2026-12-11 10:00:00', 'Asia/Jakarta'));
 
-    expect((new JadwalToko())->pesanTutupUpload($pengaturan, 'terjadwal'))
+    expect((new JadwalToko())->pesanTutupUpload($pengaturan))
         ->toContain('Toko sedang tutup');
 });

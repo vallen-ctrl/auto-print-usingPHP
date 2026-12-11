@@ -92,17 +92,14 @@ class JadwalToko
     }
 
     /**
-     * Alasan upload file tidak boleh dilakukan, atau null kalau boleh.
+     * Alasan upload file tidak boleh dilakukan sekarang, atau null kalau boleh.
      *
-     * - Semua layanan: toko harus buka pada saat upload.
-     * - Terjadwal: toko juga harus buka 5 jam kemudian, karena itu waktu
-     *   pengambilan paling cepat yang bisa dipilih di formulir.
+     * Dipakai halaman upload kilat: filenya langsung diproses di toko, jadi
+     * upload hanya boleh saat toko buka. Cetak terjadwal tidak memakai ini
+     * karena kecocokan jadwal pengambilannya dicek di formulir.
      */
-    public function pesanTutupUpload(
-        ?PengaturanToko $pengaturan,
-        string $layanan,
-        ?CarbonInterface $sekarang = null
-    ): ?string {
+    public function pesanTutupUpload(?PengaturanToko $pengaturan, ?CarbonInterface $sekarang = null): ?string
+    {
         if ($pengaturan === null) {
             return null;
         }
@@ -123,16 +120,6 @@ class JadwalToko
         if (($alasan = $this->alasanTutup($jadwal, $sekarang)) !== null) {
             return 'Upload belum bisa dilakukan karena ' . $alasan
                 . '. Silakan coba lagi saat toko buka.';
-        }
-
-        if ($layanan === 'terjadwal') {
-            $ambil = $sekarang->copy()->addHours(5);
-
-            if (($alasan = $this->alasanTutup($jadwal, $ambil)) !== null) {
-                return 'Upload cetak terjadwal belum bisa dilakukan karena pengambilan paling cepat '
-                    . 'adalah 5 jam dari sekarang (pukul ' . $ambil->format('H:i') . '), dan pada jam itu '
-                    . $alasan . '. Silakan coba lagi saat toko buka.';
-            }
         }
 
         return null;
